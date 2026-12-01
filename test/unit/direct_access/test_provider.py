@@ -20,12 +20,12 @@ from qiskit_aqt_provider._direct.provider import DirectAccessProvider
 def test_get_resource_creates_http_client_with_correct_configuration() -> None:
     """DirectAccessProvider.get_resource should create an HTTP client with the correct configuration."""
     given_base_url: str | None = None
-    given_access_token: str | None = None
+    given_access_token: str | tuple[str, str] | None = None
 
-    def _client_factory(base_url: str, access_token: str | None) -> httpx.Client:
+    def _client_factory(base_url: str, credentials: str | tuple[str, str] | None) -> httpx.Client:
         nonlocal given_base_url, given_access_token
         given_base_url = base_url
-        given_access_token = access_token
+        given_access_token = credentials
         return _create_client(_device_status_handler)
 
     base_url = "https://example.com:9000"
@@ -52,7 +52,7 @@ def test_get_resource_returns_resource_with_correct_configuration() -> None:
 def test_close_closes_http_clients() -> None:
     """DirectAccessProvider.close should close all HTTP clients."""
 
-    def http_client_factory(_base_url: str, _access_token: str | None) -> httpx.Client:
+    def http_client_factory(_base_url: str, _credentials: str | tuple[str, str] | None) -> httpx.Client:
         client = _create_client(_device_status_handler)
         created_http_clients.append(client)
         return client
