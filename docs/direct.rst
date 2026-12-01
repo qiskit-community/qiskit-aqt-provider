@@ -27,6 +27,12 @@ Contact your local system administrator to determine the exact base URL and whet
 the token as the second argument to :meth:`get_resource <qiskit_aqt_provider._direct.provider.DirectAccessProvider.get_resource>`
 when one is required; if omitted, no bearer authorization header is sent.
 
+For HTTP basic authentication, pass the username and password as a tuple with ``basic_auth`` instead of an access token:
+
+.. code-block:: python
+
+   backend = direct_access.get_resource("https://URL", basic_auth=("USERNAME", "PASSWORD"))
+
 Quantum register size
 =====================
 
