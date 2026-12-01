@@ -20,18 +20,19 @@ from qiskit_aqt_provider._direct.resource import DirectAccessResource, DirectAcc
 from qiskit_aqt_provider.api_client.versions import make_user_agent
 
 
-def _http_client_factory(base_url: str, access_token: str | None) -> httpx.Client:
+def _http_client_factory(base_url: str, credentials: str | tuple[str, str] | None) -> httpx.Client:
     """Creates an HTTP client for the given configuration."""
     headers = {
         "User-Agent": make_user_agent(DirectAccessProvider.USER_AGENT_NAME),
         "Content-Type": "application/json",
     }
-    if access_token:
-        headers["Authorization"] = f"Bearer {access_token}"
+    if isinstance(credentials, str) and credentials:
+        headers["Authorization"] = f"Bearer {credentials}"
 
     return httpx.Client(
         base_url=base_url,
         headers=headers,
+        auth=credentials if isinstance(credentials, tuple) else None,
         timeout=10.0,
         follow_redirects=True,
     )
@@ -43,24 +44,38 @@ class DirectAccessProvider:
     USER_AGENT_NAME: Final = "aqt-direct-access-provider"
 
     def __init__(
-        self, *, http_client_factory: Callable[[str, str | None], httpx.Client] = _http_client_factory
+        self,
+        *,
+        http_client_factory: Callable[[str, str | tuple[str, str] | None], httpx.Client] = _http_client_factory,
     ) -> None:
         """Initializes the direct access provider."""
         self._http_client_factory = http_client_factory
         self._api_clients: dict[str, DirectAccessAPIClient] = {}
 
-    def get_resource(self, base_url: str, access_token: str | None = None) -> DirectAccessResource:
+    def get_resource(
+        self,
+        base_url: str,
+        access_token: str | None = None,
+        *,
+        basic_auth: tuple[str, str] | None = None,
+    ) -> DirectAccessResource:
         """Gets a direct access resource at the given base URL.
 
         Args:
             base_url (str): The base URL of the resource's API.
             access_token (str | None): The optional access token to use for authentication when accessing the
                 resource.
+            basic_auth (tuple[str, str] | None): Optional username and password for HTTP basic authentication.
+                Provide either this or ``access_token``, not both.
 
         Returns:
             DirectAccessResource: A direct access resource for the given base URL.
         """
-        client = DirectAccessAPIClient(self._http_client_factory(base_url, access_token))
+        if access_token is not None and basic_auth is not None:
+            raise ValueError("Provide either an access token or basic authentication credentials, not both.")
+
+        credentials = basic_auth if basic_auth is not None else access_token
+        client = DirectAccessAPIClient(self._http_client_factory(base_url, credentials))
         self._api_clients[base_url] = client
 
         available_qubits = client.fetch_available_qubits()
