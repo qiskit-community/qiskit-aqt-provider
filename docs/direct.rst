@@ -23,7 +23,9 @@ The recommended way to use the :class:`AQTProvider <qiskit_aqt_provider.aqt_prov
       ...
 
 
-Contact your local system administrator to determine the exact base URL and access token to access your local quantum computing system.
+Contact your local system administrator to determine the exact base URL and whether an access token is required. Pass
+the token as the second argument to :meth:`get_resource <qiskit_aqt_provider._direct.provider.DirectAccessProvider.get_resource>`
+when one is required; if omitted, no bearer authorization header is sent.
 
 Quantum register size
 =====================
