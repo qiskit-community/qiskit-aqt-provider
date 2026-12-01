@@ -36,8 +36,8 @@ Records remain available after restoration by default. Pass ``delete=True`` to
 reconstructed. Deletion is also available through the store's ``delete``
 method.
 
-For direct access, acquire the resource again with the same endpoint and token,
-then call the same ``restore_job`` method:
+For direct access, acquire the resource again with the same endpoint and token
+(if required), then call the same ``restore_job`` method:
 
 .. code-block:: python
 
