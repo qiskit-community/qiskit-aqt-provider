@@ -19,11 +19,13 @@ The recommended way to use the :class:`AQTProvider <qiskit_aqt_provider.aqt_prov
 
    with AQTProvider() as provider:
       direct_access = provider.direct_access()
-      backend = direct_access.get_resource("http://URL", "MY_ACCESS_TOKEN")
+      backend = direct_access.get_resource("http://URL")
       ...
 
 
-Contact your local system administrator to determine the exact base URL and whether an access token is required. Pass
+Contact your local system administrator to determine the exact base URL and which authentication is required, i.e. no authentication, basic authentication with username and password, or bearer authentication with an access token.
+
+Pass
 the token as the second argument to :meth:`get_resource <qiskit_aqt_provider._direct.provider.DirectAccessProvider.get_resource>`
 when one is required; if omitted, no bearer authorization header is sent.
 

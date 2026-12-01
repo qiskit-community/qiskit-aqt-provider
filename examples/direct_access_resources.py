@@ -21,7 +21,7 @@ if __name__ == "__main__":
     with AQTProvider() as provider:
         direct_access_provider = provider.direct_access()
         # Use the direct access provider to get a backend instance for a specific resource, providing the base URL
-        # and access token for authentication:
+        # and optionally an access token for authentication:
         backend = direct_access_provider.get_resource("http://example.com", "my-super-secret-token")
         # HTTP basic authentication is also supported:
         # backend = direct_access_provider.get_resource("http://example.com", basic_auth=("username", "password"))  # noqa: ERA001
