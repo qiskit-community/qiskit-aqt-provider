@@ -20,15 +20,18 @@ from qiskit_aqt_provider._direct.resource import DirectAccessResource, DirectAcc
 from qiskit_aqt_provider.api_client.versions import make_user_agent
 
 
-def _http_client_factory(base_url: str, access_token: str) -> httpx.Client:
+def _http_client_factory(base_url: str, access_token: str | None) -> httpx.Client:
     """Creates an HTTP client for the given configuration."""
+    headers = {
+        "User-Agent": make_user_agent(DirectAccessProvider.USER_AGENT_NAME),
+        "Content-Type": "application/json",
+    }
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+
     return httpx.Client(
         base_url=base_url,
-        headers={
-            "User-Agent": make_user_agent(DirectAccessProvider.USER_AGENT_NAME),
-            "Authorization": f"Bearer {access_token}",
-            "Content-Type": "application/json",
-        },
+        headers=headers,
         timeout=10.0,
         follow_redirects=True,
     )
@@ -39,17 +42,20 @@ class DirectAccessProvider:
 
     USER_AGENT_NAME: Final = "aqt-direct-access-provider"
 
-    def __init__(self, *, http_client_factory: Callable[[str, str], httpx.Client] = _http_client_factory) -> None:
+    def __init__(
+        self, *, http_client_factory: Callable[[str, str | None], httpx.Client] = _http_client_factory
+    ) -> None:
         """Initializes the direct access provider."""
         self._http_client_factory = http_client_factory
         self._api_clients: dict[str, DirectAccessAPIClient] = {}
 
-    def get_resource(self, base_url: str, access_token: str) -> DirectAccessResource:
+    def get_resource(self, base_url: str, access_token: str | None = None) -> DirectAccessResource:
         """Gets a direct access resource at the given base URL.
 
         Args:
             base_url (str): The base URL of the resource's API.
-            access_token (str): The access token to use for authentication when accessing the resource.
+            access_token (str | None): The optional access token to use for authentication when accessing the
+                resource.
 
         Returns:
             DirectAccessResource: A direct access resource for the given base URL.
