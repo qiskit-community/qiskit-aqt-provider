@@ -52,10 +52,21 @@ class AQTProvider:
             self._cloud = CloudProvider(config)
         return self._cloud
 
-    def direct_access(self) -> DirectAccessProvider:
-        """The provider's direct access provider instance."""
+    def direct_access(self, *, verify_ssl: bool | None = None) -> DirectAccessProvider:
+        """The provider's direct access provider instance.
+
+        Args:
+            verify_ssl: Whether to verify TLS certificates. Set to ``False`` to allow
+                self-signed certificates. This disables all certificate verification.
+                If omitted, reuse the cached setting or enable verification for a new instance.
+
+        Raises:
+            ValueError: If an explicit setting conflicts with the cached provider's setting.
+        """
         if self._direct_access is None:
-            self._direct_access = DirectAccessProvider()
+            self._direct_access = DirectAccessProvider(verify_ssl=True if verify_ssl is None else verify_ssl)
+        elif verify_ssl is not None and verify_ssl != self._direct_access.verify_ssl:
+            raise ValueError("Cannot change verify_ssl on a cached direct access provider. Create a new AQTProvider.")
         return self._direct_access
 
     def __enter__(self) -> "Self":
