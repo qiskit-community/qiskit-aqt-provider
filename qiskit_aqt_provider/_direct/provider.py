@@ -20,7 +20,7 @@ from qiskit_aqt_provider._direct.resource import DirectAccessResource, DirectAcc
 from qiskit_aqt_provider.api_client.versions import make_user_agent
 
 
-def _http_client_factory(base_url: str, credentials: str | tuple[str, str] | None) -> httpx.Client:
+def _http_client_factory(base_url: str, credentials: str | tuple[str, str] | None, verify_ssl: bool) -> httpx.Client:
     """Creates an HTTP client for the given configuration."""
     headers = {
         "User-Agent": make_user_agent(DirectAccessProvider.USER_AGENT_NAME),
@@ -35,6 +35,7 @@ def _http_client_factory(base_url: str, credentials: str | tuple[str, str] | Non
         auth=credentials if isinstance(credentials, tuple) else None,
         timeout=10.0,
         follow_redirects=True,
+        verify=verify_ssl,
     )
 
 
@@ -46,11 +47,25 @@ class DirectAccessProvider:
     def __init__(
         self,
         *,
-        http_client_factory: Callable[[str, str | tuple[str, str] | None], httpx.Client] = _http_client_factory,
+        verify_ssl: bool = True,
+        http_client_factory: Callable[[str, str | tuple[str, str] | None, bool], httpx.Client] = _http_client_factory,
     ) -> None:
-        """Initializes the direct access provider."""
+        """Initializes the direct access provider.
+
+        Args:
+            verify_ssl: Whether to verify TLS certificates. Set to ``False`` to allow
+                self-signed certificates. This disables all certificate verification.
+            http_client_factory: Factory for HTTP clients, receiving the base URL,
+                credentials, and certificate verification flag.
+        """
+        self._verify_ssl = verify_ssl
         self._http_client_factory = http_client_factory
         self._api_clients: dict[str, DirectAccessAPIClient] = {}
+
+    @property
+    def verify_ssl(self) -> bool:
+        """Whether TLS certificates are verified; fixed when the provider is created."""
+        return self._verify_ssl
 
     def get_resource(
         self,
@@ -75,7 +90,7 @@ class DirectAccessProvider:
             raise ValueError("Provide either an access token or basic authentication credentials, not both.")
 
         credentials = basic_auth if basic_auth is not None else access_token
-        client = DirectAccessAPIClient(self._http_client_factory(base_url, credentials))
+        client = DirectAccessAPIClient(self._http_client_factory(base_url, credentials, self._verify_ssl))
         self._api_clients[base_url] = client
 
         available_qubits = client.fetch_available_qubits()

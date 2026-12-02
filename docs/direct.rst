@@ -35,6 +35,25 @@ For HTTP basic authentication, pass the username and password as a tuple with ``
 
    backend = direct_access.get_resource("https://URL", basic_auth=("USERNAME", "PASSWORD"))
 
+
+For a resource with a self-signed TLS certificate, disable certificate verification
+when first requesting the direct access provider:
+
+.. code-block:: python
+
+   with AQTProvider() as provider:
+      direct_access = provider.direct_access(verify_ssl=False)
+      backend = direct_access.get_resource("https://URL", "MY_ACCESS_TOKEN")
+
+The direct access provider is cached, so this setting applies to all resources
+accessed through that instance and cannot be changed by later calls to
+``direct_access()``. Calls without a flag reuse the cached setting; explicitly
+requesting a different setting raises ``ValueError``. The ``verify_ssl`` property
+is read-only. Create a new ``AQTProvider`` to use a different setting.
+Verification is enabled by default. Setting ``verify_ssl=False``
+disables all TLS certificate verification, including hostname and expiry checks;
+use it only for trusted resources.
+
 Quantum register size
 =====================
 
