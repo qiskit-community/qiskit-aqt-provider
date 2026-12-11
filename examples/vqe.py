@@ -12,13 +12,15 @@
 
 """Trivial minimization example using a variational quantum eigensolver."""
 
+from math import isclose
 from typing import Final
 
-import qiskit_algorithms
 from qiskit.circuit.library import n_local
 from qiskit.quantum_info import SparsePauliOp
-from qiskit_algorithms.minimum_eigensolvers import VQE
+from qiskit.transpiler import PassManager
+from qiskit_algorithms import VQE
 from qiskit_algorithms.optimizers import COBYLA
+from qiskit_algorithms.utils import algorithm_globals
 
 from qiskit_aqt_provider import AQTProvider
 from qiskit_aqt_provider.primitives import AQTEstimator
@@ -28,10 +30,10 @@ RANDOM_SEED: Final = 0
 if __name__ == "__main__":
     with AQTProvider() as provider:
         backend = provider.offline.ideal()  # Get the ideal offline simulator resource.
-        estimator = AQTEstimator(backend=backend, options={"default_precision": 1})
+        estimator = AQTEstimator(backend=backend, options={"default_precision": 0.05})
 
         # fix the random seeds such that the example is reproducible
-        qiskit_algorithms.utils.algorithm_globals.random_seed = RANDOM_SEED
+        algorithm_globals.random_seed = RANDOM_SEED
         backend.simulator.options.seed_simulator = RANDOM_SEED
 
         # Hamiltonian: Ising model on two spin 1/2 without external field
@@ -41,9 +43,10 @@ if __name__ == "__main__":
         # Find the ground-state energy with VQE
         ansatz = n_local(num_qubits=2, rotation_blocks="ry", entanglement_blocks="rxx", reps=1)
         optimizer = COBYLA(maxiter=100, tol=0.01)
-        vqe = VQE(estimator, ansatz, optimizer)
+        vqe = VQE(estimator, ansatz, optimizer, transpiler=PassManager())
         result = vqe.compute_minimum_eigenvalue(operator=hamiltonian)
         assert result.eigenvalue is not None  # noqa: S101
+        assert isclose(result.eigenvalue.real, -J, abs_tol=0.1)  # noqa: S101
 
         print(f"Optimizer run time: {result.optimizer_time:.2f} s")
         print("Cost function evaluations:", result.cost_function_evals)

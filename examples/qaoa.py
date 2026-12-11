@@ -17,10 +17,11 @@ This is the same example as in vqe.py, but uses QAOA instead of VQE as solver.
 
 from typing import Final
 
-import qiskit_algorithms
 from qiskit.quantum_info import SparsePauliOp
-from qiskit_algorithms.minimum_eigensolvers import QAOA
+from qiskit.transpiler import PassManager
+from qiskit_algorithms import QAOA
 from qiskit_algorithms.optimizers import COBYLA
+from qiskit_algorithms.utils import algorithm_globals
 
 from qiskit_aqt_provider import AQTProvider
 from qiskit_aqt_provider.primitives import AQTSampler
@@ -33,7 +34,7 @@ if __name__ == "__main__":
         sampler = AQTSampler(backend=backend)
 
         # fix the random seeds such that the example is reproducible
-        qiskit_algorithms.utils.algorithm_globals.random_seed = RANDOM_SEED
+        algorithm_globals.random_seed = RANDOM_SEED
         backend.simulator.options.seed_simulator = RANDOM_SEED
 
         # Hamiltonian: Ising model on two spin 1/2 without external field
@@ -42,7 +43,7 @@ if __name__ == "__main__":
 
         # Find the ground-state energy with QAOA
         optimizer = COBYLA(maxiter=100, tol=0.01)
-        qaoa = QAOA(sampler, optimizer)
+        qaoa = QAOA(sampler, optimizer, transpiler=PassManager())
         result = qaoa.compute_minimum_eigenvalue(operator=hamiltonian)
         assert result.eigenvalue is not None  # noqa: S101
 
