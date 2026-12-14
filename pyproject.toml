@@ -54,7 +54,6 @@ dependencies = [
 # Dependencies for the example scripts.
 optional-dependencies.examples = [
   "qiskit-algorithms>=0.4",
-  "qiskit-optimization>=0.6",
 ]
 # Dependencies for the pytest plugin.
 optional-dependencies.test = [
