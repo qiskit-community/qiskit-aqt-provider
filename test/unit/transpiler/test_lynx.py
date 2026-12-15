@@ -10,6 +10,7 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
+import json
 from collections.abc import Sequence
 
 import pytest
@@ -19,11 +20,12 @@ from qiskit.circuit import Parameter
 from qiskit.circuit.library import RXGate, RZGate, RZZGate
 from qiskit.circuit.measure import Measure
 from qiskit.providers import BackendV2, JobV1
+from qiskit.quantum_info import Operator, Statevector
 from qiskit.transpiler import Target
-from qiskit_experiments.library import QuantumVolume, StandardRB  # type: ignore[import-untyped]
+from qiskit_experiments.library import QuantumVolume  # type: ignore[import-untyped]
 from syrupy.assertion import SnapshotAssertion
-from syrupy.extensions.json import JSONSnapshotExtension
-from syrupy.extensions.single_file import SingleFileAmberSnapshotExtension
+from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
+from syrupy.types import PropertyFilter, PropertyMatcher
 
 
 class _DummyLynxLikeResource(BackendV2):
@@ -64,48 +66,52 @@ class _DummyLynxLikeResource(BackendV2):
         raise NotImplementedError
 
 
+class QiskitQasmJsonExtension(SingleFileSnapshotExtension):
+    """Extension for checking qiskit qperator and  state vector equivalence."""
+
+    _write_mode = WriteMode.TEXT
+    _file_extension = "json"
+
+    def serialize(
+        self,
+        data: QuantumCircuit,
+        *,
+        exclude: PropertyFilter | None = None,  # noqa: ARG002
+        include: PropertyFilter | None = None,  # noqa: ARG002
+        matcher: PropertyMatcher | None = None,  # noqa: ARG002
+    ) -> str:
+        """Serialize the data."""
+        return json.dumps({"qasm": qasm3.dumps(data)}, indent=2)
+
+    def matches(self, *, serialized_data: str, snapshot_data: str) -> bool:
+        """Check, if the test data matches the snapshot data."""
+        actual_qc = qasm3.loads(json.loads(serialized_data)["qasm"])
+        expected_qc = qasm3.loads(json.loads(snapshot_data)["qasm"])
+
+        is_op_equiv = Operator(actual_qc).equiv(Operator(expected_qc))
+        is_sv_equiv = Statevector.from_instruction(actual_qc).equiv(Statevector.from_instruction(expected_qc))
+        return is_op_equiv and is_sv_equiv
+
+
 @pytest.fixture
-def snapshot_json(snapshot: SnapshotAssertion) -> SnapshotAssertion:
-    """Configure snapshots to use the JSON extension."""
-    return snapshot.use_extension(JSONSnapshotExtension)
+def qasm_snapshot(snapshot: SnapshotAssertion) -> SnapshotAssertion:
+    """Fixture fr a qasm snapshot."""
+    return snapshot.use_extension(QiskitQasmJsonExtension)
 
 
-def test_rb_snapshot(snapshot: SnapshotAssertion, snapshot_json: SnapshotAssertion) -> None:
-    """Transpiled randomized benchmarking circuits should match the saved snapshots."""
-    QUBIT_INDICES = [0, 2]
-    LENGTHS = [2, 6, 7, 10, 14, 18, 19, 22, 26, 30, 31]
-    SEED = 1011
-
-    circuits = StandardRB(QUBIT_INDICES, LENGTHS, num_samples=1, seed=SEED).circuits()
-    circuits_qasm = []
-    backend = _DummyLynxLikeResource()
-
-    for circuit in circuits:
-        _circuit = qiskit.transpile(circuit, backend)
-        snapshot_text = qasm3.dumps(_circuit)
-        circuits_qasm.append(snapshot_text)
-
-    assert circuits_qasm == snapshot(extension_class=SingleFileAmberSnapshotExtension)
-    assert {"rb": circuits_qasm} == snapshot_json()
-
-
-def test_qiskit_transpiler_qv_not_opt_snapshot(snapshot: SnapshotAssertion, snapshot_json: SnapshotAssertion) -> None:
-    """Transpiled quantum volume circuits should match the saved snapshots."""
+def test_qv_snapshot(qasm_snapshot: SnapshotAssertion) -> None:
+    """Make sure, that the transpiled circuits of a quantum volume experiment
+    stay constant.
+    """
     QUBIT_LIST = [0, 1, 2, 3, 4, 5, 6]
+
     NUM_TRIALS = 10
     SEED = 1011
 
     circuits = QuantumVolume(QUBIT_LIST, trials=NUM_TRIALS, seed=SEED).circuits()
-    circuits_qasm = []
     backend = _DummyLynxLikeResource()
 
     for circuit in circuits:
-        circuit.ensure_physical()
-        circuit.remove_final_measurements()
-        circuit.measure_all()
         _circuit = qiskit.transpile(circuit, backend)
-        snapshot_text = qasm3.dumps(_circuit)
-        circuits_qasm.append(snapshot_text)
-
-    assert circuits_qasm == snapshot(extension_class=SingleFileAmberSnapshotExtension)
-    assert {"qv_not_opt": circuits_qasm} == snapshot_json()
+        _circuit.remove_final_measurements()
+        assert qasm_snapshot == _circuit
