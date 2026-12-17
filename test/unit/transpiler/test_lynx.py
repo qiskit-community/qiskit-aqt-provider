@@ -26,6 +26,7 @@ from qiskit_experiments.library import QuantumVolume  # type: ignore[import-unty
 from syrupy.assertion import SnapshotAssertion
 from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
 from syrupy.types import PropertyFilter, PropertyMatcher
+from typing_extensions import override
 
 
 class _DummyLynxLikeResource(BackendV2):
@@ -72,17 +73,19 @@ class QiskitQasmJsonExtension(SingleFileSnapshotExtension):
     _write_mode = WriteMode.TEXT
     _file_extension = "json"
 
+    @override
     def serialize(
         self,
         data: QuantumCircuit,
         *,
-        exclude: PropertyFilter | None = None,  # noqa: ARG002
-        include: PropertyFilter | None = None,  # noqa: ARG002
-        matcher: PropertyMatcher | None = None,  # noqa: ARG002
+        exclude: PropertyFilter | None = None,
+        include: PropertyFilter | None = None,
+        matcher: PropertyMatcher | None = None,
     ) -> str:
         """Serialize the data."""
         return json.dumps({"qasm": qasm3.dumps(data)}, indent=2)
 
+    @override
     def matches(self, *, serialized_data: str, snapshot_data: str) -> bool:
         """Check, if the test data matches the snapshot data."""
         actual_qc = qasm3.loads(json.loads(serialized_data)["qasm"])
@@ -90,7 +93,7 @@ class QiskitQasmJsonExtension(SingleFileSnapshotExtension):
 
         is_op_equiv = Operator(actual_qc).equiv(Operator(expected_qc))
         is_sv_equiv = Statevector.from_instruction(actual_qc).equiv(Statevector.from_instruction(expected_qc))
-        return is_op_equiv and is_sv_equiv
+        return bool(is_op_equiv and is_sv_equiv)
 
 
 @pytest.fixture
