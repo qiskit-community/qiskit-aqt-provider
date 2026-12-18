@@ -11,6 +11,7 @@
 # that they have been altered from the originals.
 
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -19,11 +20,24 @@ from aqt_connector.models.arnica.request_bodies.jobs import QuantumCircuits as A
 from aqt_connector.models.arnica.request_bodies.jobs import SubmitJobRequest
 from aqt_connector.models.circuits import Circuit
 from aqt_connector.models.circuits import QuantumCircuit as AQTQuantumCircuit
-from aqt_connector.models.operations import GateR, GateRXX, GateRZ, Measure, OperationModel
+from aqt_connector.models.operations import (
+    Barrier,
+    GateR,
+    GateRX,
+    GateRXX,
+    GateRZ,
+    GateRZZ,
+    Measure,
+    Operation,
+    OperationModel,
+)
 from numpy import pi
 from qiskit import QuantumCircuit
+from qiskit.circuit import CircuitInstruction
 from qiskit.providers.jobstatus import JobStatus
 from qiskit.utils.lazy_tester import contextlib
+
+from qiskit_aqt_provider.gateset import GateSet
 
 
 def partial_qiskit_result_dict(
@@ -271,8 +285,66 @@ def _format_counts(samples: list[list[int]], qubit_to_bit: dict[int, set[int]] |
     return dict(Counter(hex(_shot_to_int(shot, qubit_to_bit)) for shot in samples))
 
 
+def _ibex_operation(circuit: QuantumCircuit, instruction: CircuitInstruction) -> Operation | None:
+    """Map an Ibex instruction to its connector operation."""
+    qubits = [circuit.find_bit(qubit).index for qubit in instruction.qubits]
+    params = instruction.operation.params
+    name = instruction.operation.name
+    if name == "rz":
+        return GateRZ(phi=float(params[0]) / pi, qubit=qubits[0])
+    if name == "r":
+        return GateR(theta=float(params[0]) / pi, phi=float(params[1]) / pi, qubit=qubits[0])
+    if name == "rxx":
+        return GateRXX(theta=float(params[0]) / pi, qubits=qubits)
+    if name == "barrier":
+        return None
+    raise ValueError(f"Operation '{name}' not in basis gate set: {{rz, r, rxx}}")
+
+
+def _lynx_operation(circuit: QuantumCircuit, instruction: CircuitInstruction) -> Operation:
+    """Map a Lynx instruction to its connector operation."""
+    name = instruction.operation.name
+    if name == "rz":
+        (phi,) = instruction.operation.params
+        return GateRZ(phi=float(phi) / pi, qubit=circuit.find_bit(instruction.qubits[0]).index)
+    if name == "rx":
+        (theta,) = instruction.operation.params
+        return GateRX(theta=float(theta) / pi, qubit=circuit.find_bit(instruction.qubits[0]).index)
+    if name == "rzz":
+        (theta,) = instruction.operation.params
+        return GateRZZ(theta=float(theta) / pi, qubits=[circuit.find_bit(qubit).index for qubit in instruction.qubits])
+    if name == "barrier":
+        return Barrier()
+    raise ValueError(f"Operation '{name}' not in basis gate set: {{rz, rx, rzz, barrier}}")
+
+
+def _convert_circuit(
+    circuit: QuantumCircuit,
+    convert_operation: Callable[[QuantumCircuit, CircuitInstruction], Operation | None],
+) -> Circuit:
+    """Convert instructions and consolidate final measurements."""
+    ops: list[OperationModel] = []
+    num_measurements = 0
+    for instruction in circuit.data:
+        if instruction.operation.name == "measure":
+            num_measurements += 1
+            continue
+        if num_measurements > 0:
+            raise ValueError("Measurement operations can only be located at the end of the circuit.")
+        operation = convert_operation(circuit, instruction)
+        if operation is not None:
+            ops.append(OperationModel(root=operation))
+
+    if not num_measurements:
+        raise ValueError("Circuit must have at least one measurement operation.")
+    ops.append(OperationModel(root=Measure()))
+    return Circuit(root=ops)
+
+
 def qiskit_to_aqt_circuit(circuit: QuantumCircuit) -> Circuit:
-    """Convert a Qiskit `QuantumCircuit` into a payload for AQT's quantum_circuit job type.
+    """Convert an Ibex-basis Qiskit circuit into an AQT API circuit payload.
+
+    Barriers are dropped because Ibex resources do not support them.
 
     Args:
         circuit: Qiskit circuit to convert.
@@ -280,67 +352,44 @@ def qiskit_to_aqt_circuit(circuit: QuantumCircuit) -> Circuit:
     Returns:
         AQT API circuit payload.
     """
-    ops: list[OperationModel] = []
-    num_measurements = 0
-
-    for instruction in circuit.data:
-        if instruction.operation.name != "measure" and num_measurements > 0:
-            raise ValueError("Measurement operations can only be located at the end of the circuit.")
-
-        if instruction.operation.name == "rz":
-            (phi,) = instruction.operation.params
-            (qubit,) = instruction.qubits
-            ops.append(
-                OperationModel(
-                    root=GateRZ(
-                        phi=float(phi) / pi,
-                        qubit=circuit.find_bit(qubit).index,
-                    )
-                )
-            )
-        elif instruction.operation.name == "r":
-            theta, phi = instruction.operation.params
-            (qubit,) = instruction.qubits
-            ops.append(
-                OperationModel(
-                    root=GateR(
-                        phi=float(phi) / pi,
-                        theta=float(theta) / pi,
-                        qubit=circuit.find_bit(qubit).index,
-                    )
-                )
-            )
-        elif instruction.operation.name == "rxx":
-            (theta,) = instruction.operation.params
-            q0, q1 = instruction.qubits
-            ops.append(
-                OperationModel(
-                    root=GateRXX(
-                        theta=float(theta) / pi,
-                        qubits=[circuit.find_bit(q0).index, circuit.find_bit(q1).index],
-                    )
-                )
-            )
-        elif instruction.operation.name == "measure":
-            num_measurements += 1
-        elif instruction.operation.name == "barrier":
-            continue
-        else:
-            raise ValueError(f"Operation '{instruction.operation.name}' not in basis gate set: {{rz, r, rxx}}")
-
-    if not num_measurements:
-        raise ValueError("Circuit must have at least one measurement operation.")
-
-    ops.append(OperationModel(root=Measure()))
-    return Circuit(root=ops)
+    return _convert_circuit(circuit, _ibex_operation)
 
 
-def circuits_to_aqt_job(circuits: list[QuantumCircuit], shots: int) -> SubmitJobRequest:
+def qiskit_to_lynx_circuit(circuit: QuantumCircuit) -> Circuit:
+    """Convert a Lynx-basis Qiskit circuit into an AQT API circuit payload.
+
+    Barriers, including those targeting a subset of qubits, apply to the entire register.
+    Angles must be bound and satisfy the connector model bounds after conversion to units of pi.
+
+    Args:
+        circuit: Qiskit circuit to convert.
+
+    Returns:
+        AQT API circuit payload.
+    """
+    return _convert_circuit(circuit, _lynx_operation)
+
+
+def circuit_transformer_for(gateset: GateSet) -> Callable[[QuantumCircuit], Circuit]:
+    """Select circuit conversion using a resolved resource gateset."""
+    return {
+        GateSet.IBEX: qiskit_to_aqt_circuit,
+        GateSet.LYNX: qiskit_to_lynx_circuit,
+    }[gateset]
+
+
+def circuits_to_aqt_job(
+    circuits: list[QuantumCircuit],
+    shots: int,
+    *,
+    converter: Callable[[QuantumCircuit], Circuit] = qiskit_to_aqt_circuit,
+) -> SubmitJobRequest:
     """Convert a list of circuits to the corresponding AQT API job request payload.
 
     Args:
         circuits: circuits to execute
         shots: number of repetitions per circuit.
+        converter: resource-selected circuit conversion function.
 
     Returns:
         JobSubmission: AQT API payload for submitting the quantum circuits job.
@@ -352,7 +401,7 @@ def circuits_to_aqt_job(circuits: list[QuantumCircuit], shots: int) -> SubmitJob
             circuits=[
                 AQTQuantumCircuit(
                     repetitions=shots,
-                    quantum_circuit=qiskit_to_aqt_circuit(circuit),
+                    quantum_circuit=converter(circuit),
                     number_of_qubits=circuit.num_qubits,
                 )
                 for circuit in circuits

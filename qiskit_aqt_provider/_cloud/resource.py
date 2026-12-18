@@ -16,7 +16,7 @@ from aqt_connector import ArnicaApp
 from aqt_connector.models.arnica.response_bodies.jobs import RRQueued, SubmitJobResponse
 from aqt_connector.models.arnica.response_bodies.resources import ResourceDetails
 from qiskit import QuantumCircuit
-from qiskit.circuit.library import RGate, RXXGate, RZGate
+from qiskit.circuit.library import RGate, RXGate, RXXGate, RZGate, RZZGate
 from qiskit.circuit.measure import Measure
 from qiskit.circuit.parameter import Parameter
 from qiskit.providers import BackendV2
@@ -25,11 +25,11 @@ from typing_extensions import Unpack
 
 from qiskit_aqt_provider._cloud.job import CloudJob
 from qiskit_aqt_provider._cloud.job_metadata import CloudJobMetadata
-from qiskit_aqt_provider._transformers import circuits_to_aqt_job
+from qiskit_aqt_provider._transformers import circuit_transformer_for, circuits_to_aqt_job
 from qiskit_aqt_provider.api_client.errors import http_response_raise_for_status
+from qiskit_aqt_provider.gateset import GateSet
 from qiskit_aqt_provider.options import ResourceRunOptions
 from qiskit_aqt_provider.persistence import JobStore, delete_job, restore_job
-from qiskit_aqt_provider.transpiler_plugin import TranspilerMixin
 
 
 class CloudOptions(pdt.BaseModel):
@@ -38,7 +38,7 @@ class CloudOptions(pdt.BaseModel):
     shots: pdt.PositiveInt = pdt.Field(default=100)
 
 
-class CloudResource(BackendV2, TranspilerMixin):
+class CloudResource(BackendV2):
     """A resource in the AQT cloud, associated with a specific workspace."""
 
     MAX_SHOTS = 2000
@@ -51,6 +51,8 @@ class CloudResource(BackendV2, TranspilerMixin):
         self._api_client = api_client
         self.workspace_id = workspace_id
         self._resource_id = resource_details.id
+        self._gateset = GateSet.from_capabilities(resource_details.capabilities)
+        self._circuit_converter = circuit_transformer_for(self._gateset)
         super().__init__(name=resource_details.id)
         self._update_target(resource_details.available_qubits)
         self._options = self._default_options()
@@ -59,6 +61,11 @@ class CloudResource(BackendV2, TranspilerMixin):
     def id(self) -> str:
         """The resource's identifier."""
         return self._resource_id
+
+    @property
+    def gateset(self) -> GateSet:
+        """The resolved gateset used for this resource."""
+        return self._gateset
 
     @property
     def target(self) -> Target:
@@ -78,6 +85,13 @@ class CloudResource(BackendV2, TranspilerMixin):
             CloudOptions: The default options for this resource.
         """
         return CloudOptions()
+
+    def get_scheduling_stage_plugin(self) -> str:
+        """Select the scheduling plugin for the resource's resolved gateset."""
+        return {
+            GateSet.IBEX: "aqt",
+            GateSet.LYNX: "aqt-lynx",
+        }[self._gateset]
 
     def run(
         self,
@@ -107,7 +121,7 @@ class CloudResource(BackendV2, TranspilerMixin):
         if shots < 1 or shots > self.MAX_SHOTS:
             raise ValueError(f"Shots must be in the range [1, {self.MAX_SHOTS}].")
 
-        request_payload = circuits_to_aqt_job(circuits, shots)
+        request_payload = circuits_to_aqt_job(circuits, shots, converter=self._circuit_converter)
         resp = http_response_raise_for_status(
             self._api_client.post(
                 f"/v1/submit/{self.workspace_id}/{self._resource_id}",
@@ -161,8 +175,12 @@ class CloudResource(BackendV2, TranspilerMixin):
 
         target = Target(num_qubits=num_qubits)
         target.add_instruction(RZGate(lam))
-        target.add_instruction(RGate(theta, phi))
-        target.add_instruction(RXXGate(theta))
+        if self._gateset is GateSet.LYNX:
+            target.add_instruction(RXGate(theta))
+            target.add_instruction(RZZGate(theta))
+        else:
+            target.add_instruction(RGate(theta, phi))
+            target.add_instruction(RXXGate(theta))
         target.add_instruction(Measure())
 
         self._target = target
