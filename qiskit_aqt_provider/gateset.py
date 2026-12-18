@@ -12,6 +12,7 @@
 
 """Supported resource gatesets, independent of conversion and transpilation."""
 
+from collections.abc import Iterable
 from enum import Enum
 
 from aqt_connector.models.resources import Capabilities
@@ -26,7 +27,12 @@ class GateSet(str, Enum):
     @classmethod
     def from_capabilities(cls, capabilities: Capabilities) -> "GateSet":
         """Resolve the gateset advertised by a resource's instruction capabilities."""
-        names = {instruction.name for instruction in capabilities.instructions}
+        return cls.from_operations(instruction.name for instruction in capabilities.instructions)
+
+    @classmethod
+    def from_operations(cls, operations: Iterable[str]) -> "GateSet":
+        """Resolve the gateset advertised by a resource's operation names."""
+        names = set(operations)
         if names == {"RZ", "R", "RXX", "MEASURE"}:
             return cls.IBEX
         if names == {"RZ", "RX", "RZZ", "BARRIER", "MEASURE"}:

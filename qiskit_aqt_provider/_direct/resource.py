@@ -11,18 +11,14 @@
 # that they have been altered from the originals.
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from uuid import UUID
 
 import pydantic as pdt
 from aqt_connector.models.circuits import QuantumCircuit as AQTQuantumCircuit
 from qiskit.circuit import QuantumCircuit
-from qiskit.circuit.library import RGate, RXXGate, RZGate
-from qiskit.circuit.measure import Measure
-from qiskit.circuit.parameter import Parameter
 from qiskit.providers import BackendV2, JobV1
-from qiskit.transpiler import Target
 from typing_extensions import Unpack
 
 from qiskit_aqt_provider._direct.api_client import DirectAccessAPIClient
@@ -31,11 +27,11 @@ from qiskit_aqt_provider._direct.composite_job import (
     CompositeDirectAccessJobMetadata,
 )
 from qiskit_aqt_provider._direct.job import DirectAccessJob, DirectAccessJobMetadata
-from qiskit_aqt_provider._transformers import qiskit_to_aqt_circuit
+from qiskit_aqt_provider._resource import GatesetResourceMixin
 from qiskit_aqt_provider.exceptions import AQTJobPersistenceError
+from qiskit_aqt_provider.gateset import GateSet
 from qiskit_aqt_provider.options import ResourceRunOptions
 from qiskit_aqt_provider.persistence import JobStore, delete_job, restore_job
-from qiskit_aqt_provider.transpiler_plugin import TranspilerMixin
 
 
 @dataclass
@@ -43,6 +39,7 @@ class DirectAccessResourceConfig:
     name: str
     number_of_ions: int
     client: DirectAccessAPIClient
+    gateset: GateSet = field(default=GateSet.IBEX, kw_only=True)
 
 
 class DirectAccessOptions(pdt.BaseModel):
@@ -51,7 +48,7 @@ class DirectAccessOptions(pdt.BaseModel):
     shots: pdt.PositiveInt = pdt.Field(default=100)
 
 
-class DirectAccessResource(BackendV2, TranspilerMixin):
+class DirectAccessResource(GatesetResourceMixin, BackendV2):
     """A resource with direct access."""
 
     MAX_SHOTS = 2000
@@ -61,17 +58,12 @@ class DirectAccessResource(BackendV2, TranspilerMixin):
         self._api_client = config.client
         self._resource_id = config.name
         super().__init__(name=config.name)
-        self._update_target(config.number_of_ions)
+        self._configure_gateset(config.gateset, num_qubits=config.number_of_ions)
 
     @property
     def id(self) -> str:
         """The resource's identifier."""
         return self._resource_id
-
-    @property
-    def target(self) -> Target:
-        """The resource's target."""
-        return self._target
 
     @property
     def max_circuits(self) -> int:
@@ -115,20 +107,6 @@ class DirectAccessResource(BackendV2, TranspilerMixin):
 
         return self._prepare_multi_circuit_job(circuit, shots, memory)
 
-    def _update_target(self, num_qubits: int) -> None:
-        """Updates the target of this resource based on the given number of qubits."""
-        theta = Parameter("θ")
-        phi = Parameter("φ")
-        lam = Parameter("λ")
-
-        target = Target(num_qubits=num_qubits)
-        target.add_instruction(RZGate(lam))
-        target.add_instruction(RGate(theta, phi))
-        target.add_instruction(RXXGate(theta))
-        target.add_instruction(Measure())
-
-        self._target = target
-
     def restore_job(self, job_id: str, *, store: JobStore | None = None, delete: bool = False) -> DirectAccessJob:
         """Restore a persisted single-circuit direct-access job."""
         snapshot = restore_job(
@@ -157,7 +135,7 @@ class DirectAccessResource(BackendV2, TranspilerMixin):
         """Creates a DirectAccessJob for a single circuit."""
         payload = AQTQuantumCircuit(
             repetitions=shots,
-            quantum_circuit=qiskit_to_aqt_circuit(circuit),
+            quantum_circuit=self._circuit_converter(circuit),
             number_of_qubits=circuit.num_qubits,
         )
         metadata = DirectAccessJobMetadata(backend_name=self._resource_id, shots=shots, circuit=circuit, memory=memory)
@@ -170,7 +148,7 @@ class DirectAccessResource(BackendV2, TranspilerMixin):
         payloads = [
             AQTQuantumCircuit(
                 repetitions=shots,
-                quantum_circuit=qiskit_to_aqt_circuit(c),
+                quantum_circuit=self._circuit_converter(c),
                 number_of_qubits=c.num_qubits,
             )
             for c in circuits

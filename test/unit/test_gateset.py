@@ -35,3 +35,27 @@ def test_rejects_unsupported_capability_profiles(names: set[str]) -> None:
 
     with pytest.raises(ValueError, match="Unsupported resource instruction set"):
         GateSet.from_capabilities(capabilities)
+
+
+@pytest.mark.parametrize(
+    ("operations", "expected"),
+    [
+        (sorted(IBEX_INSTRUCTIONS), GateSet.IBEX),
+        (sorted(LYNX_INSTRUCTIONS), GateSet.LYNX),
+        (["RXX", "R", "RZ", "MEASURE", "R"], GateSet.IBEX),
+    ],
+)
+def test_resolves_gateset_from_operation_names(operations: list[str], expected: GateSet) -> None:
+    """Operation names should select the gateset independently of ordering and duplicates."""
+    gateset = GateSet.from_operations(operations)
+
+    assert gateset is expected
+
+
+@pytest.mark.parametrize(
+    "operations", [[], ["RZ", "MEASURE"], sorted(IBEX_INSTRUCTIONS | LYNX_INSTRUCTIONS), ["UNKNOWN"]]
+)
+def test_rejects_unsupported_operation_names(operations: list[str]) -> None:
+    """Unsupported, mixed and incomplete operation sets should fail resolution."""
+    with pytest.raises(ValueError, match="Unsupported resource instruction set"):
+        GateSet.from_operations(operations)

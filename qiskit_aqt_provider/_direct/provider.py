@@ -18,6 +18,7 @@ import httpx
 from qiskit_aqt_provider._direct.api_client import DirectAccessAPIClient
 from qiskit_aqt_provider._direct.resource import DirectAccessResource, DirectAccessResourceConfig
 from qiskit_aqt_provider.api_client.versions import make_user_agent
+from qiskit_aqt_provider.gateset import GateSet
 
 
 def _http_client_factory(base_url: str, credentials: str | tuple[str, str] | None, verify_ssl: bool) -> httpx.Client:
@@ -95,11 +96,13 @@ class DirectAccessProvider:
 
         available_qubits = client.fetch_available_qubits()
         name = client.fetch_name()
+        operations = client.fetch_supported_operations()
 
         config = DirectAccessResourceConfig(
             name=name,
             number_of_ions=available_qubits,
             client=client,
+            gateset=GateSet.IBEX if operations is None else GateSet.from_operations(operations),
         )
         return DirectAccessResource(config)
 
