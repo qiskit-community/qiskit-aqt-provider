@@ -74,6 +74,7 @@ class DirectAccessProvider:
         access_token: str | None = None,
         *,
         basic_auth: tuple[str, str] | None = None,
+        default_gateset: GateSet = GateSet.IBEX,
     ) -> DirectAccessResource:
         """Gets a direct access resource at the given base URL.
 
@@ -83,6 +84,8 @@ class DirectAccessProvider:
                 resource.
             basic_auth (tuple[str, str] | None): Optional username and password for HTTP basic authentication.
                 Provide either this or ``access_token``, not both.
+            default_gateset (GateSet): Gateset to use when the operations endpoint is unavailable (HTTP 404).
+                Defaults to Ibex. Ignored when the API reports operations.
 
         Returns:
             DirectAccessResource: A direct access resource for the given base URL.
@@ -102,7 +105,7 @@ class DirectAccessProvider:
             name=name,
             number_of_ions=available_qubits,
             client=client,
-            gateset=GateSet.IBEX if operations is None else GateSet.from_operations(operations),
+            gateset=default_gateset if operations is None else GateSet.from_operations(operations),
         )
         return DirectAccessResource(config)
 

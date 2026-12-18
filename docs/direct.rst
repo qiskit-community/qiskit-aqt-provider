@@ -53,6 +53,22 @@ accessed through that instance and cannot be changed by later calls to
 requesting a different setting raises ``ValueError``. The ``verify_ssl`` property
 is read-only. Create a new ``AQTProvider`` to use a different setting.
 
+Gateset selection
+=================
+
+The resource selects its gateset from the operations reported by the API. Older systems
+without the operations endpoint default to Ibex. To use Lynx as the fallback, pass
+``default_gateset`` when acquiring the resource:
+
+.. code-block:: python
+
+   from qiskit_aqt_provider.gateset import GateSet
+
+   backend = direct_access.get_resource("https://URL", default_gateset=GateSet.LYNX)
+
+The default is used only when the operations endpoint returns HTTP 404. Operations
+reported by the API always take precedence.
+
 Quantum register size
 =====================
 
