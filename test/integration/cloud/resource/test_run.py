@@ -13,7 +13,7 @@
 import json
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from aqt_connector import ArnicaApp
@@ -27,6 +27,12 @@ from qiskit import QuantumCircuit
 from qiskit_aqt_provider._cloud.job import CloudJob
 from qiskit_aqt_provider._cloud.resource import CloudResource
 from qiskit_aqt_provider.api_client.errors import APIError
+from test.circuit_fixtures import (
+    LYNX_INSTRUCTIONS,
+    LYNX_PAYLOAD,
+    make_capabilities,
+    make_lynx_circuit,
+)
 
 _JOB_ID = uuid.UUID("12345678-1234-5678-1234-567812345678")
 
@@ -154,3 +160,36 @@ def test_run_raises_api_error_on_http_error_response() -> None:
 
     with pytest.raises(APIError):
         resource.run(_single_qubit_circuit())
+
+
+@pytest.mark.parametrize("circuit_count", [1, 2])
+def test_cloud_submission_uses_resource_capabilities(circuit_count: int) -> None:
+    """Cloud submission should serialize every circuit using the resource's capabilities."""
+    requests: list[Request] = []
+
+    def handler(request: Request) -> Response:
+        requests.append(request)
+        return Response(
+            200, json={"job": {"job_id": str(_JOB_ID), "resource_id": "resource", "workspace_id": "workspace"}}
+        )
+
+    details = ResourceDetails.model_validate(
+        {
+            "id": "resource",
+            "name": "resource",
+            "type": "device",
+            "status": "online",
+            "available_qubits": 4,
+            "status_updated_at": datetime.now(timezone.utc),
+            "capabilities": make_capabilities(LYNX_INSTRUCTIONS),
+        }
+    )
+    circuits = [make_lynx_circuit() for _ in range(circuit_count)]
+    run_input = circuits[0] if circuit_count == 1 else circuits
+    with Client(base_url="https://example.test", transport=MockTransport(handler)) as client:
+        resource = CloudResource(ArnicaApp(), client, "workspace", details)
+
+        resource.run(run_input)
+
+    payload = json.loads(requests[0].content)
+    assert [circuit["quantum_circuit"] for circuit in payload["payload"]["circuits"]] == [LYNX_PAYLOAD] * circuit_count
