@@ -14,6 +14,7 @@ from uuid import UUID
 
 import httpx
 from aqt_connector.models.circuits import QuantumCircuit
+from pydantic import TypeAdapter
 
 from qiskit_aqt_provider.api_client import models_direct
 from qiskit_aqt_provider.exceptions import AQTApiError, AQTRequestError
@@ -43,6 +44,14 @@ class DirectAccessAPIClient:
         name_response = self._api_client.get("/system/name")
         name_response.raise_for_status()
         return str(name_response.json())
+
+    def fetch_supported_operations(self) -> list[str] | None:
+        """Fetches the QPU's supported operation names, or None if the endpoint is unavailable."""
+        response = self._api_client.get("/system/qpu/operations")
+        if response.status_code == httpx.codes.NOT_FOUND:
+            return None
+        response.raise_for_status()
+        return TypeAdapter(list[str]).validate_json(response.text)
 
     def submit_circuit(self, circuit: QuantumCircuit) -> UUID:
         """Submits a circuit for execution and returns the job ID."""

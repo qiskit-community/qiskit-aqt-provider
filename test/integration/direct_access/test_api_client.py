@@ -18,7 +18,8 @@ import pytest
 from aqt_connector.models.circuits import Circuit
 from aqt_connector.models.circuits import QuantumCircuit as AQTQuantumCircuit
 from aqt_connector.models.operations import Measure, OperationModel
-from httpx import Client, MockTransport, Request, Response
+from httpx import Client, HTTPStatusError, MockTransport, Request, Response
+from pydantic import ValidationError
 
 from qiskit_aqt_provider._direct.api_client import DirectAccessAPIClient
 from qiskit_aqt_provider.api_client import models_direct as api_models_direct
@@ -47,6 +48,65 @@ def test_fetch_name_returns_resource_name() -> None:
 
     client = _make_client(handler)
     assert client.fetch_name() == "my-device"
+
+
+@pytest.mark.parametrize("operations", [["R", "RZ", "RXX", "MEASURE"], ["RX", "RZZ", "BARRIER"], []])
+def test_fetch_supported_operations_returns_operation_names(operations: list[str]) -> None:
+    """fetch_supported_operations() should GET and return the QPU's operation names, including an empty list."""
+
+    def handler(request: Request) -> Response:
+        if request.url.path == "/system/qpu/operations" and request.method == "GET":
+            return Response(200, json=operations)
+        return Response(404)
+
+    client = _make_client(handler)
+
+    result = client.fetch_supported_operations()
+
+    assert result == operations
+
+
+def test_fetch_supported_operations_returns_none_when_endpoint_is_unavailable() -> None:
+    """fetch_supported_operations() should return None for a 404, even with a non-JSON response."""
+
+    def handler(request: Request) -> Response:
+        if request.url.path == "/system/qpu/operations" and request.method == "GET":
+            return Response(404, text="Not Found")
+        return Response(500)
+
+    client = _make_client(handler)
+
+    result = client.fetch_supported_operations()
+
+    assert result is None
+
+
+@pytest.mark.parametrize("status_code", [401, 403, 500])
+def test_fetch_supported_operations_raises_for_other_http_errors(status_code: int) -> None:
+    """fetch_supported_operations() should propagate HTTP errors other than 404."""
+
+    def handler(_request: Request) -> Response:
+        return Response(status_code)
+
+    client = _make_client(handler)
+
+    with pytest.raises(HTTPStatusError) as error:
+        client.fetch_supported_operations()
+
+    assert error.value.response.status_code == status_code
+
+
+@pytest.mark.parametrize("payload", ['{"operations": ["R"]}', "[1]", "null"])
+def test_fetch_supported_operations_rejects_invalid_responses(payload: str) -> None:
+    """fetch_supported_operations() should reject successful responses that are not lists of names."""
+
+    def handler(_request: Request) -> Response:
+        return Response(200, text=payload)
+
+    client = _make_client(handler)
+
+    with pytest.raises(ValidationError):
+        client.fetch_supported_operations()
 
 
 def test_submit_circuit_returns_job_id() -> None:

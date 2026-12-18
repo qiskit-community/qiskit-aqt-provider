@@ -28,6 +28,7 @@ def _default_direct_access_state() -> dict[str, Any]:
     return {
         "name": "direct-device",
         "num_ions": 4,
+        "operations": ["R", "RZ", "RXX", "MEASURE"],
         "result_delay_seconds": 0.0,
         "submit_error_status": None,
         "queued_results": [],
@@ -65,6 +66,15 @@ async def direct_status_ions(request: Request) -> Any:
 async def direct_system_name(request: Request) -> Any:
     _record_request(request)
     return JSONResponse(content=_direct_access_state["name"])
+
+
+@app.get("/system/qpu/operations")
+async def direct_qpu_operations(request: Request) -> Any:
+    _record_request(request)
+    operations = _direct_access_state["operations"]
+    if operations is None:
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
+    return JSONResponse(content=operations)
 
 
 @app.put("/circuit")
@@ -128,6 +138,8 @@ async def direct_config(request: Request, body: dict[str, Any]) -> Any:
         _direct_access_state["name"] = str(body["name"])
     if "num_ions" in body:
         _direct_access_state["num_ions"] = int(body["num_ions"])
+    if "operations" in body:
+        _direct_access_state["operations"] = body["operations"]
     if "result_delay_seconds" in body:
         _direct_access_state["result_delay_seconds"] = float(body["result_delay_seconds"])
     if "submit_error_status" in body:
