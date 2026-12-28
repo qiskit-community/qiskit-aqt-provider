@@ -207,6 +207,11 @@ run.dynamic_context = "test_function"
 run.relative_files = true
 report.fail_under = 99
 
+[tool.uv.extra-build-dependencies]
+# Older IBM SDK builds require pkg_resources, removed in setuptools 82.
+ibm-cloud-sdk-core = [ "setuptools<82" ]
+ibm-platform-services = [ "setuptools<82" ]
+
 [tool.uv.build-backend]
 module-root = ""
 source-include = [
